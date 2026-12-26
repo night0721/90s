@@ -118,17 +118,12 @@ static void load_env(const char *env)
 		cdhist_append(now);
 }
 
-/* lines of name='value', quoted for sh */
+/* lines of name='value', quoted for sh; dash quotes the name too */
 static void load_aliases(char *p)
 {
 	while (*p) {
-		char *name = p, *value, *out, quote = '\0';
+		char *name = p, *out = p, *value, quote = '\0';
 
-		p = strchr(p, '=');
-		if (!p)
-			return;
-		*p++ = '\0';
-		value = out = p;
 		for (; *p && (quote || *p != '\n'); p++) {
 			if (quote && *p == quote)
 				quote = '\0';
@@ -142,7 +137,11 @@ static void load_aliases(char *p)
 		if (*p)
 			p++;
 		*out = '\0';
-		set_alias(name, value);
+		value = strchr(name, '=');
+		if (value) {
+			*value++ = '\0';
+			set_alias(name, value);
+		}
 	}
 }
 
