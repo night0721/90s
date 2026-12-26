@@ -808,6 +808,7 @@ enum {
 	KEY_RIGHT,
 	KEY_LEFT,
 	KEY_PASTE,
+	KEY_NEWLINE,
 	KEY_HOME,
 	KEY_END,
 	KEY_DELETE,
@@ -824,6 +825,9 @@ static int read_escape(void)
 		return KEY_WORD_LEFT;
 	if (c == 'f')
 		return KEY_WORD_RIGHT;
+	/* alt+enter, terminals send it for shift+enter too */
+	if (c == '\n' || c == '\r')
+		return KEY_NEWLINE;
 	if (c == 'O') {
 		c = getchar();
 		return c == 'H' ? KEY_HOME : c == 'F' ? KEY_END : KEY_NONE;
@@ -1189,6 +1193,9 @@ char *readline(char **paths, const char *prompt)
 				free(text);
 				break;
 			}
+			case KEY_NEWLINE:
+				buffer = insert_at(buffer, &bufsize, &position, "\n", 1);
+				break;
 			case KEY_HOME:
 				position = 0;
 				break;

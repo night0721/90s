@@ -30,6 +30,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 - Auto suggestions
 - Ctrl-<> keys to move around
 - Multiline paste, each command runs in order on Enter
+- `Shift+Enter` or `Alt+Enter` to add a line, if the terminal sends Escape and Enter for it
 - UTF8
 
 ## Built in commands
