@@ -1336,6 +1336,8 @@ void command_loop(char **paths)
 		}
 		free(line);
 	}
+	/* not the caller's to free, refresh_path_variable replaces it */
+	free_paths(paths);
 }
 
 void quit_sig(int sig)
@@ -1371,7 +1373,6 @@ int main(int argc, char **argv)
 	command_loop(paths);
 
 	// cleanup
-	free_paths(paths);
 	cache_clear();
 	return EXIT_SUCCESS;
 }
