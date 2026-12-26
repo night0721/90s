@@ -34,11 +34,13 @@ int j(char **args);
 char *builtin_cmds[] = {
 	"cd", "help", "exit", "history", "export",	 "source", "j",
 	"bg", "jobs", "fg",	  "runlog",	 "histgrep", "cdhist",
+	"disown",
 };
 
 int (*builtin_func[])(char **) = {
 	&cd, &help, &quit, &history, &export,	&source, &j,
 	&bg, &jobs, &fg,   &runlog,	 &histgrep, &cdhist,
+	&disown,
 };
 
 char *gethome(void)

@@ -413,3 +413,17 @@ bg(char **args)
 	print_job(j, "Running");
 	return 1;
 }
+
+/* the job keeps running, but is not listed or reported anymore */
+int
+disown(char **args)
+{
+	job_t *j = job_find(args[1]);
+
+	if (!j) {
+		fprintf(stderr, "90s: disown: no such job\n");
+		return -1;
+	}
+	job_remove(j);
+	return 1;
+}

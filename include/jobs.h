@@ -19,5 +19,6 @@ void reap_children(void);
 int jobs(char **args);
 int fg(char **args);
 int bg(char **args);
+int disown(char **args);
 
 #endif

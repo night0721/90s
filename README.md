@@ -40,6 +40,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 - source
 - j
 - bg
+- disown
 - runlog
 - histgrep
 - cdhist
