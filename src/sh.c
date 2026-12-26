@@ -18,11 +18,22 @@
 #define RC_FILE ".rc"
 #define STATE_FD 9
 
+/* names of the functions in RC_FILE, both name() and function name */
+#define NAMES                                                                  \
+	"\\command -p sed -n -e 's/^[[:space:]]*function[[:space:]]\\{1,\\}//' "   \
+	"-e 't f' -e '/^[[:space:]]*[[:alnum:]_]\\{1,\\}[[:space:]]*()/!d' "       \
+	"-e ':f' -e 's/^[[:space:]]*\\([[:alnum:]_]\\{1,\\}\\).*/\\1/p' ~/" RC_FILE
+
+/* only bash can print functions, others have to read RC_FILE again; command
+ * keeps errors in it from ending sh */
+#define READ_RC "[ -r ~/" RC_FILE " ] && \\command . ~/" RC_FILE
+
 /* writes the environment, aliases, function names and function bodies, each
  * ended by an empty string; backslashes keep aliases out of it */
 #define SAVE                                                                   \
 	"{ \\command -p env -0; \\printf '\\0'; \\alias; \\printf '\\0'; "         \
-	"\\typeset -F; \\printf '\\0'; \\typeset -f; \\printf '\\0'; } "           \
+	"\\typeset -F || " NAMES "; \\printf '\\0'; "                              \
+	"\\typeset -f || \\printf '%s\\n' '" READ_RC "'; \\printf '\\0'; } "       \
 	"2>/dev/null >&9"
 
 /* $1 is SAVE, $2 our functions, $3 the name, then its arguments. The trap is
