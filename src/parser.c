@@ -13,8 +13,8 @@
 
 #define OPERATORS "|<>&;"
 
-static const char *unsupported[] = {
-	"if", "for", "while", "until", "case", "select", "function", "{",
+static const char *keywords[] = {
+	"if", "for", "while", "until", "case", "select", "function", "{", "[[", "!",
 };
 
 static bool
@@ -312,36 +312,63 @@ parse_redirect(const char **pp, command_t *c)
 	return 1;
 }
 
-/* rejects shell grammar we do not have, so its body is not run as plain commands */
-static int
-check_supported(const char *p)
+/* at the start of a command: a keyword, (, name() or name=value */
+static bool
+is_sh_command(const char *p)
 {
 	size_t len = 0;
 
-	if (*p == '(') {
-		fputs("90s: syntax error: '(' is not supported\n", stderr);
-		return -1;
-	}
+	if (*p == '(')
+		return true;
 	while (!is_word_end(p + len))
 		len++;
-	for (size_t i = 0; i < sizeof(unsupported) / sizeof(*unsupported); i++) {
-		if (strlen(unsupported[i]) == len && strncmp(p, unsupported[i], len) == 0) {
-			fprintf(stderr, "90s: syntax error: '%s' is not supported\n", unsupported[i]);
-			return -1;
-		}
+	for (size_t i = 0; i < sizeof(keywords) / sizeof(*keywords); i++) {
+		if (strlen(keywords[i]) == len && strncmp(p, keywords[i], len) == 0)
+			return true;
 	}
 	len = 0;
+	while (isalnum((unsigned char)p[len]) || p[len] == '_')
+		len++;
+	if (len > 0 && !isdigit((unsigned char)*p) && p[len] == '=')
+		return true;
 	while (isalnum((unsigned char)p[len]) || (p[len] && strchr("_-.", p[len])))
 		len++;
 	if (len == 0)
-		return 0;
+		return false;
 	while (p[len] == ' ' || p[len] == '\t')
 		len++;
-	if (p[len] == '(' && p[len + 1] == ')') {
-		fputs("90s: syntax error: functions are not supported\n", stderr);
-		return -1;
+	return p[len] == '(' && p[len + 1] == ')';
+}
+
+bool
+needs_sh(const char *line)
+{
+	char quote = '\0';
+	bool start = true;
+
+	for (const char *p = line; *p; p++) {
+		if (*p == '\\' && quote != '\'' && p[1]) {
+			p++;
+			start = false;
+		} else if (quote != '\'' && (*p == '`' || (*p == '$' && p[1] == '('))) {
+			return true;
+		} else if (quote) {
+			if (*p == quote)
+				quote = '\0';
+		} else if (*p == '\'' || *p == '"') {
+			quote = *p;
+			start = false;
+		} else if (*p == '<' && p[1] == '<') {
+			return true;
+		} else if (*p == '|' || *p == ';' || *p == '&') {
+			start = p == line || (p[-1] != '>' && p[-1] != '<');
+		} else if (!isspace((unsigned char)*p)) {
+			if (start && is_sh_command(p))
+				return true;
+			start = false;
+		}
 	}
-	return 0;
+	return false;
 }
 
 /*
@@ -481,8 +508,6 @@ parse_list(const char *line, list_t *l)
 			continue;
 		}
 
-		if (cur->argc == 0 && check_supported(p) == -1)
-			goto fail;
 		if (!(target = read_word(&p)))
 			goto fail;
 		push_arg(cur, target);

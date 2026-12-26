@@ -1316,13 +1316,20 @@ void command_loop(char **paths)
 			continue;
 		}
 
-		const char *p = line;
+		const char *p = line, *start = line;
 		char *cmd;
 
 		while (status && status != SYNTAX_ERROR &&
 			   (cmd = next_command(&p)) != NULL) {
 			struct timespec t0, t1;
 
+			/* only sh knows where an if or a loop ends, give it the rest */
+			if (needs_sh(cmd)) {
+				free(cmd);
+				cmd = dup_str(start + strspn(start, "\n"));
+				p += strlen(p);
+			}
+			start = p;
 			if (getcwd(cwd, sizeof(cwd)) == NULL)
 				cwd[0] = '\0';
 			save_command_history(cmd);

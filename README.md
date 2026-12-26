@@ -19,6 +19,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 - Background jobs
 - Underline file path if it exists in system
 - Aliases and functions from `~/.rc`
+- `if`, loops, `$(...)`, `VAR=value` and other grammar 90s does not parse, using sh
 - Git integration
 - Allow arguments with space in double quotes
 - Tab completion
@@ -91,7 +92,7 @@ mkcd() { mkdir -p "$1" && cd "$1"; }
 ```
 
 # Dependencies
-- sh, to read `~/.rc`, sourced files and run functions. Functions only work if it is bash
+- sh, to run `~/.rc`, sourced files, functions and grammar 90s does not parse. Functions only work if it is bash
 
 # Building
 You will need to run these with elevated privilages.

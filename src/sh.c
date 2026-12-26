@@ -35,6 +35,7 @@ static const char *scripts[] = {
 	/* -a, or variables that are not exported would be lost */
 	[SH_FILE] = BEGIN "set -a; . \"$_90n\"" END,
 	[SH_FUNCTION] = BEGIN "\"$_90n\" \"$@\"" END,
+	[SH_TEXT] = BEGIN "set -a; eval \"$_90n\"" END,
 };
 
 extern char **environ;

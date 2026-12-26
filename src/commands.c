@@ -410,7 +410,7 @@ static int run_list(list_t *l)
 
 static bool is_split_char(const char *line, const char *p)
 {
-	if (*p == '|' || *p == ';')
+	if (*p == '|' || *p == ';' || *p == '\n')
 		return true;
 	if (*p == '&')
 		return p[1] != '>' && (p == line || (p[-1] != '>' && p[-1] != '<'));
@@ -475,7 +475,11 @@ int execute_line(const char *line)
 	char *expanded = expand_aliases(line);
 	int status = 1;
 
-	if (parse_list(expanded, &l) == 0) {
+	if (needs_sh(expanded)) {
+		char *args[] = {NULL};
+
+		status = run_sh(SH_TEXT, expanded, args);
+	} else if (parse_list(expanded, &l) == 0) {
 		status = run_list(&l);
 		free_list(&l);
 	} else {
