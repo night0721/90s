@@ -53,6 +53,8 @@ typedef struct {
 	int count;
 } list_t;
 
+/* cuts the next command off *text, freed by the caller; NULL when none is left */
+char *next_command(const char **text);
 /* returns 0 on success (count may be 0 for empty line), -1 on syntax error */
 int parse_list(const char *line, list_t *l);
 void free_list(list_t *l);

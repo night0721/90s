@@ -13,6 +13,10 @@
 
 #define OPERATORS "|<>&;"
 
+static const char *unsupported[] = {
+	"if", "for", "while", "until", "case", "select", "function", "{",
+};
+
 static bool
 is_word_end(const char *p)
 {
@@ -308,6 +312,102 @@ parse_redirect(const char **pp, command_t *c)
 	return 1;
 }
 
+/* rejects shell grammar we do not have, so its body is not run as plain commands */
+static int
+check_supported(const char *p)
+{
+	size_t len = 0;
+
+	if (*p == '(') {
+		fputs("90s: syntax error: '(' is not supported\n", stderr);
+		return -1;
+	}
+	while (!is_word_end(p + len))
+		len++;
+	for (size_t i = 0; i < sizeof(unsupported) / sizeof(*unsupported); i++) {
+		if (strlen(unsupported[i]) == len && strncmp(p, unsupported[i], len) == 0) {
+			fprintf(stderr, "90s: syntax error: '%s' is not supported\n", unsupported[i]);
+			return -1;
+		}
+	}
+	len = 0;
+	while (isalnum((unsigned char)p[len]) || (p[len] && strchr("_-.", p[len])))
+		len++;
+	if (len == 0)
+		return 0;
+	while (p[len] == ' ' || p[len] == '\t')
+		len++;
+	if (p[len] == '(' && p[len + 1] == ')') {
+		fputs("90s: syntax error: functions are not supported\n", stderr);
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * Cuts the next command off *text, NULL when there is none left. It ends at a
+ * newline, unless that is escaped, quoted or follows |, || or &&. Comments and
+ * escaped newlines are dropped.
+ */
+char *
+next_command(const char **text)
+{
+	const char *p = *text;
+	char *out = memalloc(strlen(p) + 1);
+	char quote = '\0', prev = '\0';
+	size_t n = 0, end = 0;
+	bool joins = false;
+
+	for (; *p; p++) {
+		if (*p == '\\' && quote != '\'' && p[1]) {
+			if (*++p == '\n')
+				continue;
+			out[n++] = '\\';
+			out[n++] = *p;
+			end = n;
+			prev = '\\';
+			joins = false;
+			continue;
+		}
+		if (quote) {
+			if (*p == quote)
+				quote = '\0';
+			out[n++] = *p;
+			end = n;
+			continue;
+		}
+		if (*p == '#' && (!prev || isspace((unsigned char)prev) || strchr(OPERATORS, prev))) {
+			p += strcspn(p, "\n");
+			if (!*p)
+				break;
+		}
+		if (*p == '\n') {
+			if (end > 0 && !joins)
+				break;
+			n = end;
+			if (n > 0)
+				out[n++] = ' ';
+			prev = ' ';
+			continue;
+		}
+		if (*p == '\'' || *p == '"')
+			quote = *p;
+		out[n++] = *p;
+		if (!isspace((unsigned char)*p)) {
+			end = n;
+			joins = *p == '|' || (*p == '&' && prev == '&');
+		}
+		prev = *p;
+	}
+	*text = p;
+	if (end == 0) {
+		free(out);
+		return NULL;
+	}
+	out[end] = '\0';
+	return out;
+}
+
 int
 parse_list(const char *line, list_t *l)
 {
@@ -381,6 +481,8 @@ parse_list(const char *line, list_t *l)
 			continue;
 		}
 
+		if (cur->argc == 0 && check_supported(p) == -1)
+			goto fail;
 		if (!(target = read_word(&p)))
 			goto fail;
 		push_arg(cur, target);

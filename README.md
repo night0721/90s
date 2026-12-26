@@ -58,6 +58,9 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 # >& to redirect both stdout and stderr
 # Ctrl+R to fuzzy search history interactively (uses neo)
 
+# Scripts
+source file         # run commands from a file (if, loops and functions are not supported)
+
 # Run logging & usage reports
 runlog              # show last 20 executed commands (timestamp, code, duration, cwd)
 runlog tail 50      # show last 50 executed commands

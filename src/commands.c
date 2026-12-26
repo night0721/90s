@@ -124,9 +124,6 @@ int export(char **args)
 			*eq = '\0';
 			char *variable = *args;
 			char *value = eq + 1;
-			char *nl = strchr(value, '\n');
-			if (nl)
-				*nl = '\0';
 			if (setenv(variable, value, 1) != 0) {
 				fprintf(stderr, "90s: Error setting environment variable\n");
 				return -1;
@@ -141,6 +138,36 @@ int export(char **args)
 	return 1;
 }
 
+static char *read_script(const char *path)
+{
+	size_t cap = RL_BUFSIZE, len = 0, got;
+	FILE *file = fopen(path, "r");
+	char *text;
+
+	if (file == NULL) {
+		fprintf(stderr, "90s: no such file or directory '%s'\n", path);
+		return NULL;
+	}
+	text = memalloc(cap);
+	while ((got = fread(text + len, 1, cap - len - 1, file)) > 0) {
+		len += got;
+		if (len + 1 == cap) {
+			cap *= 2;
+			text = memrealloc(text, cap);
+		}
+	}
+	if (ferror(file)) {
+		fprintf(stderr, "90s: %s: %s\n", path, strerror(errno));
+		free(text);
+		text = NULL;
+	} else {
+		text[len] = '\0';
+	}
+	fclose(file);
+	return text;
+}
+
+/* like bash, a syntax error or Ctrl+C gives up on the rest of the file */
 int source(char **args)
 {
 	if (args[1] == NULL) {
@@ -148,24 +175,25 @@ int source(char **args)
 		return -1;
 	}
 
-	FILE *file = fopen(args[1], "r");
-	if (file == NULL) {
-		fprintf(stderr, "90s: no such file or directory '%s'\n", args[1]);
+	char *text = read_script(args[1]);
+	if (text == NULL)
 		return -1;
-	}
 
-	char line[RL_BUFSIZE];
+	const char *p = text;
+	char *line;
 	int status = 1;
-	while (status && fgets(line, sizeof(line), file) != NULL) {
-		// Remove newline character if present
-		size_t len = strlen(line);
-		if (len > 0 && line[len - 1] == '\n')
-			line[len - 1] = '\0';
+	while (status && (line = next_command(&p)) != NULL) {
 		status = execute_line(line);
+		free(line);
+		if (status == SYNTAX_ERROR) {
+			status = 1;
+			break;
+		}
+		if (last_exit_code == 128 + SIGINT)
+			break;
 	}
-
-	fclose(file);
-	return status; // Indicate success
+	free(text);
+	return status;
 }
 
 static int run_builtin(char **args)
@@ -483,6 +511,7 @@ int execute_line(const char *line)
 		status = run_list(&l);
 		free_list(&l);
 	} else {
+		status = SYNTAX_ERROR;
 		last_exit_code = 2;
 	}
 	free(expanded);
