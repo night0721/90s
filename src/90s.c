@@ -20,6 +20,7 @@
 #include "git.h"
 #include "history.h"
 #include "jobs.h"
+#include "parser.h"
 #include "runlog.h"
 
 extern char *builtin_cmds[];
@@ -437,8 +438,7 @@ int prompt_visible_length(const char *str)
 
 void highlight(const char *buffer, char **paths)
 {
-	char *cmd_part = strchr(buffer, ' ');
-	size_t cmd_len = cmd_part ? (size_t)(cmd_part - buffer) : strlen(buffer);
+	size_t cmd_len = strcspn(buffer, " \t\n");
 
 	char cmd[cmd_len + 1];
 	memcpy(cmd, buffer, cmd_len);
@@ -455,7 +455,7 @@ void highlight(const char *buffer, char **paths)
 	 */
 	const char *p = buffer + cmd_len;
 	while (*p) {
-		if (*p == ' ' || *p == '\t') {
+		if (*p == ' ' || *p == '\t' || *p == '\n') {
 			putchar(*p);
 			p++;
 			continue;
@@ -463,7 +463,7 @@ void highlight(const char *buffer, char **paths)
 
 		/* Find end of token (next whitespace) */
 		const char *start = p;
-		while (*p && *p != ' ' && *p != '\t')
+		while (*p && *p != ' ' && *p != '\t' && *p != '\n')
 			p++;
 		int tok_len = (int)(p - start);
 
@@ -503,20 +503,69 @@ typedef struct {
 	int cursor_row;
 } view_t;
 
+/* moves row and col past s; col == width means the terminal did not wrap yet */
+static void advance(const char *s, size_t n, int width, int *row, int *col)
+{
+	size_t i = 0;
+
+	while (i < n) {
+		unsigned cp;
+
+		i += utf8_decode(s + i, n - i, &cp);
+		if (cp == '\n') {
+			(*row)++;
+			*col = 0;
+		} else if (cp == '\t') {
+			int stop = (*col / 8 + 1) * 8;
+
+			if (*col < width)
+				*col = stop < width ? stop : width - 1;
+		} else {
+			if (*col + cp_width(cp) > width) {
+				(*row)++;
+				*col = 0;
+			}
+			*col += cp_width(cp);
+		}
+	}
+}
+
 void render(const char *prompt, const char *buffer, int cursor_pos,
 			const char *ghost, view_t *view, char **paths)
 {
 	int width = get_terminal_width();
 	// strip ANSI for counting
 	int prompt_visible = prompt_visible_length(prompt);
-	int end_total = prompt_visible + display_width(buffer, strlen(buffer));
-	int end_row = end_total / width;
-	int target_total = prompt_visible + display_width(buffer, cursor_pos);
-	int target_row = target_total / width;
+	int target_row = prompt_visible / width;
+	int target_col = prompt_visible % width;
 	size_t ghost_len = 0;
 
+	if (target_row > 0 && target_col == 0) {
+		target_row--;
+		target_col = width;
+	}
+	advance(buffer, cursor_pos, width, &target_row, &target_col);
+
+	int end_row = target_row, end_col = target_col;
+	const char *rest = buffer + cursor_pos;
+
+	advance(rest, strlen(rest), width, &end_row, &end_col);
+	bool full = end_col == width;
+	if (full) {
+		end_row++;
+		end_col = 0;
+	}
+	if (target_col == width) {
+		if (*rest == '\n') {
+			target_col--;
+		} else {
+			target_row++;
+			target_col = 0;
+		}
+	}
+
 	if (ghost) {
-		int avail = width - 1 - end_total % width, w = 0;
+		int avail = width - 1 - end_col, w = 0;
 		size_t glen = strlen(ghost);
 
 		while (ghost_len < glen) {
@@ -539,14 +588,14 @@ void render(const char *prompt, const char *buffer, int cursor_pos,
 	highlight(buffer, paths);
 	if (ghost_len > 0)
 		printf("\033[90m%.*s\033[m", (int)ghost_len, ghost);
-	else if (end_total > 0 && end_total % width == 0)
+	else if (full)
 		printf(" \r");
 
 	printf("\r");
 	if (end_row > target_row)
 		printf("\033[%dA", end_row - target_row); // move up
-	if (target_total % width > 0)
-		printf("\033[%dC", target_total % width); // move right
+	if (target_col > 0)
+		printf("\033[%dC", target_col); // move right
 	fflush(stdout);
 
 	view->rows = end_row + 1;
@@ -722,18 +771,17 @@ static void print_matches(char **matches, int count)
 static int find_token_start(const char *buffer, int position)
 {
 	int i = position;
-	while (i > 0 && buffer[i - 1] != ' ' && buffer[i - 1] != '\t')
+	while (i > 0 && !isspace((unsigned char)buffer[i - 1]))
 		i--;
 	return i;
 }
 
 static bool is_first_token(const char *buffer, int token_start)
 {
-	for (int i = 0; i < token_start; i++) {
-		if (buffer[i] != ' ' && buffer[i] != '\t')
-			return false;
-	}
-	return true;
+	int i = token_start;
+	while (i > 0 && (buffer[i - 1] == ' ' || buffer[i - 1] == '\t'))
+		i--;
+	return i == 0 || buffer[i - 1] == '\n';
 }
 
 static char *insert_at(char *buffer, size_t *bufsize, int *position,
@@ -821,77 +869,48 @@ static int read_escape(void)
 
 static int word_left(const char *buf, int pos)
 {
-	while (pos > 0 && buf[pos - 1] == ' ')
+	while (pos > 0 && isspace((unsigned char)buf[pos - 1]))
 		pos--;
-	while (pos > 0 && buf[pos - 1] != ' ')
+	while (pos > 0 && !isspace((unsigned char)buf[pos - 1]))
 		pos--;
 	return pos;
 }
 
 static int word_right(const char *buf, int pos, int len)
 {
-	while (pos < len && buf[pos] == ' ')
+	while (pos < len && isspace((unsigned char)buf[pos]))
 		pos++;
-	while (pos < len && buf[pos] != ' ')
+	while (pos < len && !isspace((unsigned char)buf[pos]))
 		pos++;
 	return pos;
 }
 
-/* newlines become "; ", a trailing backslash joins lines, tabs become spaces */
-static char *normalize_paste(const char *raw)
+/* terminals send newlines as \r; the last ones are cut so Enter runs the paste */
+static void clean_paste(char *text)
 {
-	char *out = memalloc(2 * strlen(raw) + 3);
 	size_t n = 0;
-	bool cont = false;
-	const char *p = raw;
 
-	while (*p) {
-		const char *eol = p + strcspn(p, "\r\n");
-		const char *end = eol;
-		bool next_cont = false;
+	for (const char *p = text; *p; p++) {
+		unsigned char c = *p;
 
-		while (p < end && (*p == ' ' || *p == '\t'))
-			p++;
-		while (end > p && (end[-1] == ' ' || end[-1] == '\t'))
-			end--;
-		if (end > p && end[-1] == '\\') {
-			next_cont = true;
-			end--;
-			while (end > p && (end[-1] == ' ' || end[-1] == '\t'))
-				end--;
+		if (c == '\r') {
+			if (p[1] == '\n')
+				continue;
+			c = '\n';
 		}
-		if (end > p) {
-			if (n > 0) {
-				if (cont) {
-					out[n++] = ' ';
-				} else {
-					out[n++] = ';';
-					out[n++] = ' ';
-				}
-			}
-			for (; p < end; p++) {
-				unsigned char c = *p;
-
-				if (c == '\t')
-					out[n++] = ' ';
-				else if (c >= 32 && c != 127)
-					out[n++] = c;
-			}
-			cont = next_cont;
-		}
-		p = eol;
-		while (*p == '\r' || *p == '\n')
-			p++;
+		if ((c >= 32 && c != 127) || c == '\n' || c == '\t')
+			text[n++] = c;
 	}
-	out[n] = '\0';
-	return out;
+	while (n > 0 && text[n - 1] == '\n')
+		n--;
+	text[n] = '\0';
 }
 
 static char *read_paste(void)
 {
 	static const char end[] = "\033[201~";
 	size_t cap = 256, n = 0, elen = sizeof(end) - 1;
-	char *raw = memalloc(cap), *text;
+	char *raw = memalloc(cap);
 	int c;
 
 	while ((c = getchar()) != EOF) {
@@ -906,9 +925,8 @@ static char *read_paste(void)
 		}
 	}
 	raw[n] = '\0';
-	text = normalize_paste(raw);
-	free(raw);
-	return text;
+	clean_paste(raw);
+	return raw;
 }
 
 static char *set_buffer(char *buffer, size_t *bufsize, const char *text)
@@ -967,7 +985,9 @@ char *readline(char **paths, const char *prompt)
 			exit(EXIT_SUCCESS);
 
 		case '\n':
-			render(prompt, buffer, buf_len, NULL, &view, paths);
+			/* a text taller than the screen would show twice */
+			if (sugg || position != buf_len)
+				render(prompt, buffer, buf_len, NULL, &view, paths);
 			printf("\n");
 			view.rows = 1;
 			view.cursor_row = 0;
@@ -1018,7 +1038,8 @@ char *readline(char **paths, const char *prompt)
 		}
 
 		case 3:
-			render(prompt, buffer, buf_len, NULL, &view, paths);
+			if (sugg || position != buf_len)
+				render(prompt, buffer, buf_len, NULL, &view, paths);
 			fputs("\033[?2004l", stdout);
 			printf("^C\n");
 			buffer[0] = '\0';
@@ -1258,8 +1279,6 @@ void command_loop(char **paths)
 		char cwd[PATH_MAX];
 		if (getcwd(cwd, PATH_MAX) == NULL)
 			return;
-		char full_cwd[PATH_MAX];
-		snprintf(full_cwd, sizeof(full_cwd), "%s", cwd);
 		char *home = getenv("HOME");
 
 		int i = 0, j = 0;
@@ -1295,17 +1314,26 @@ void command_loop(char **paths)
 			printf("\n");
 			continue;
 		}
-		save_command_history(line);
 
-		struct timespec t0, t1;
+		const char *p = line;
+		char *cmd;
 
-		clock_gettime(CLOCK_MONOTONIC, &t0);
-		status = execute_line(line);
-		clock_gettime(CLOCK_MONOTONIC, &t1);
-		runlog_append(line,
-					  (t1.tv_sec - t0.tv_sec) * 1000 +
-						  (t1.tv_nsec - t0.tv_nsec) / 1000000,
-					  last_exit_code, full_cwd);
+		while (status && status != SYNTAX_ERROR &&
+			   (cmd = next_command(&p)) != NULL) {
+			struct timespec t0, t1;
+
+			if (getcwd(cwd, sizeof(cwd)) == NULL)
+				cwd[0] = '\0';
+			save_command_history(cmd);
+			clock_gettime(CLOCK_MONOTONIC, &t0);
+			status = execute_line(cmd);
+			clock_gettime(CLOCK_MONOTONIC, &t1);
+			runlog_append(cmd,
+						  (t1.tv_sec - t0.tv_sec) * 1000 +
+							  (t1.tv_nsec - t0.tv_nsec) / 1000000,
+						  last_exit_code, cwd);
+			free(cmd);
+		}
 		free(line);
 	}
 }

@@ -28,7 +28,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 - Interactive history search via `Ctrl+R` (`neo` integration)
 - Auto suggestions
 - Ctrl-<> keys to move around
-- Paste
+- Multiline paste, each command runs in order on Enter
 - UTF8
 
 ## Built in commands
