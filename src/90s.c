@@ -14,7 +14,6 @@
 #include <unistd.h>
 #include <wchar.h>
 
-#include "alias.h"
 #include "commands.h"
 #include "constants.h"
 #include "git.h"
@@ -22,6 +21,7 @@
 #include "jobs.h"
 #include "parser.h"
 #include "runlog.h"
+#include "sh.h"
 
 extern char *builtin_cmds[];
 extern int last_exit_code;
@@ -310,7 +310,7 @@ bool find_command(char **paths, char *command)
 	(void)paths;
 	if (command[0] == '\0')
 		return false;
-	if (is_builtin(command))
+	if (is_function(command) || is_builtin(command))
 		return true;
 	if (strchr(command, '/'))
 		return stat(command, &st) == 0 && S_ISREG(st.st_mode) &&
@@ -1366,7 +1366,7 @@ int main(int argc, char **argv)
 	signal(SIGTERM, quit_sig);
 	jobs_init();
 	check_history_file();
-	check_aliases_file();
+	load_rc();
 	char **paths = setup_path_variable();
 	change_terminal_attribute(1);
 

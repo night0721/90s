@@ -18,7 +18,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 - stdin, stdout, stderr redirect
 - Background jobs
 - Underline file path if it exists in system
-- Aliases
+- Aliases and functions from `~/.rc`
 - Git integration
 - Allow arguments with space in double quotes
 - Tab completion
@@ -59,7 +59,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 # Ctrl+R to fuzzy search history interactively (uses neo)
 
 # Scripts
-source file         # run commands from a file (if, loops and functions are not supported)
+source file         # run a sh script, keeps its variables, directory, aliases and functions
 
 # Run logging & usage reports
 runlog              # show last 20 executed commands (timestamp, code, duration, cwd)
@@ -82,8 +82,15 @@ j -i [query...]     # interactively pick a directory to jump to (uses neo)
 cdhist              # list visited directories scored by frecency (or cdhist [query...])
 ```
 
+# Configuration
+`~/.rc` is a sh script that runs on startup, put aliases and functions there.
+```sh
+alias ll="ls -l"
+mkcd() { mkdir -p "$1" && cd "$1"; }
+```
+
 # Dependencies
-None
+- sh, to read `~/.rc`, sourced files and run functions. Functions only work if it is bash
 
 # Building
 You will need to run these with elevated privilages.

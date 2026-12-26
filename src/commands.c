@@ -18,8 +18,10 @@
 #include "jobs.h"
 #include "parser.h"
 #include "runlog.h"
+#include "sh.h"
 
 int last_exit_code;
+static bool forked; // in a child, builtins change nothing in the shell
 
 int cd(char **args);
 int help(char **args);
@@ -138,62 +140,21 @@ int export(char **args)
 	return 1;
 }
 
-static char *read_script(const char *path)
-{
-	size_t cap = RL_BUFSIZE, len = 0, got;
-	FILE *file = fopen(path, "r");
-	char *text;
-
-	if (file == NULL) {
-		fprintf(stderr, "90s: no such file or directory '%s'\n", path);
-		return NULL;
-	}
-	text = memalloc(cap);
-	while ((got = fread(text + len, 1, cap - len - 1, file)) > 0) {
-		len += got;
-		if (len + 1 == cap) {
-			cap *= 2;
-			text = memrealloc(text, cap);
-		}
-	}
-	if (ferror(file)) {
-		fprintf(stderr, "90s: %s: %s\n", path, strerror(errno));
-		free(text);
-		text = NULL;
-	} else {
-		text[len] = '\0';
-	}
-	fclose(file);
-	return text;
-}
-
-/* like bash, a syntax error or Ctrl+C gives up on the rest of the file */
 int source(char **args)
 {
+	char path[PATH_MAX];
+
 	if (args[1] == NULL) {
 		fprintf(stderr, "90s: not enough arguments\n");
 		return -1;
 	}
-
-	char *text = read_script(args[1]);
-	if (text == NULL)
+	if (realpath(args[1], path) == NULL) {
+		fprintf(stderr, "90s: no such file or directory '%s'\n", args[1]);
 		return -1;
-
-	const char *p = text;
-	char *line;
-	int status = 1;
-	while (status && (line = next_command(&p)) != NULL) {
-		status = execute_line(line);
-		free(line);
-		if (status == SYNTAX_ERROR) {
-			status = 1;
-			break;
-		}
-		if (last_exit_code == 128 + SIGINT)
-			break;
 	}
-	free(text);
-	return status;
+	if (forked)
+		exec_sh(SH_FILE, path, &args[2]);
+	return run_sh(SH_FILE, path, &args[2]);
 }
 
 static int run_builtin(char **args)
@@ -278,6 +239,9 @@ static void exec_command(command_t *c)
 	if (apply_redirects(c) == -1)
 		_exit(1);
 
+	forked = true;
+	if (is_function(c->argv[0]))
+		exec_sh(SH_FUNCTION, c->argv[0], &c->argv[1]);
 	if (is_builtin(c->argv[0])) {
 		int rc = run_builtin(c->argv);
 		fflush(stdout);
@@ -338,8 +302,10 @@ int run_pipeline(pipeline_t *pl)
 	}
 
 	command_t *first = &pl->cmds[0];
-	if (n == 1 && !pl->background && !command_has_redirect(first) &&
-		is_builtin(first->argv[0])) {
+	bool here = n == 1 && !pl->background && !command_has_redirect(first);
+	if (here && is_function(first->argv[0]))
+		return run_sh(SH_FUNCTION, first->argv[0], &first->argv[1]);
+	if (here && is_builtin(first->argv[0])) {
 		int rc;
 
 		last_exit_code = 0;
