@@ -12,6 +12,9 @@
 #include "constants.h"
 #include "history.h"
 
+/* a newline inside a command, the file has one command per line */
+#define NEWLINE '\x1f'
+
 int cmd_count = 0;
 
 static char *histfile_path;
@@ -58,8 +61,15 @@ static void cache_append(char **lines, size_t k)
 			cache_cap = cache_cap ? cache_cap * 2 : 256;
 		cache = memrealloc(cache, sizeof(char *) * cache_cap);
 	}
-	for (size_t i = first; i < k; i++)
-		cache[cache_n++] = dup_str(lines[i]);
+	for (size_t i = first; i < k; i++) {
+		char *line = dup_str(lines[i]);
+
+		for (char *p = line; *p; p++) {
+			if (*p == NEWLINE)
+				*p = '\n';
+		}
+		cache[cache_n++] = line;
+	}
 }
 
 static char *read_range(off_t from, size_t want, size_t *got_out)
@@ -223,7 +233,7 @@ void save_command_history(char *args)
 
 	line = memalloc(len + 2);
 	for (i = 0; i < len; i++)
-		line[i] = args[i] == '\n' ? ' ' : args[i];
+		line[i] = args[i] == '\n' ? NEWLINE : args[i];
 	line[len] = '\n';
 	fd = open(histfile_path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
 	if (fd != -1) {
