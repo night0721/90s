@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <wchar.h>
 
+#include "alias.h"
 #include "commands.h"
 #include "constants.h"
 #include "git.h"
@@ -310,7 +311,7 @@ bool find_command(char **paths, char *command)
 	(void)paths;
 	if (command[0] == '\0')
 		return false;
-	if (is_function(command) || is_builtin(command))
+	if (is_alias(command) || is_function(command) || is_builtin(command))
 		return true;
 	if (strchr(command, '/'))
 		return stat(command, &st) == 0 && S_ISREG(st.st_mode) &&
