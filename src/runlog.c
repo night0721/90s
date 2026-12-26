@@ -1,6 +1,7 @@
 #define _XOPEN_SOURCE 700
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -15,8 +16,8 @@
 #include "90s.h"
 #include "runlog.h"
 
-#define RUNLOG_FILE ".90s_runlog"
-#define CDHIST_FILE ".90s_cdhist"
+#define RUNLOG_FILE "90s_runlog"
+#define CDHIST_FILE "90s_cdhist"
 #define PICKER_CMD "neo"
 #define LIST_DEFAULT 20
 #define HISTGREP_DEFAULT 50
@@ -81,19 +82,38 @@ static void sanitize(char *s)
 	}
 }
 
+/* in $XDG_STATE_HOME, or ~/.local/state if it is not defined */
 static char *data_path(const char *name, char *out, size_t size)
 {
+	const char *state = getenv("XDG_STATE_HOME");
 	const char *home = getenv("HOME");
 
-	snprintf(out, size, "%s/%s", home ? home : ".", name);
+	if (state && *state)
+		snprintf(out, size, "%s/%s", state, name);
+	else
+		snprintf(out, size, "%s/.local/state/%s", home ? home : ".", name);
 	return out;
+}
+
+static void make_parents(char *path)
+{
+	for (char *p = strchr(path + 1, '/'); p; p = strchr(p + 1, '/')) {
+		*p = '\0';
+		mkdir(path, 0700);
+		*p = '/';
+	}
 }
 
 static void append_line(const char *name, const char *line, size_t len)
 {
+	const int flags = O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC;
 	char path[PATH_MAX];
-	int fd = open(data_path(name, path, sizeof(path)),
-				  O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
+	int fd = open(data_path(name, path, sizeof(path)), flags, 0600);
+
+	if (fd == -1 && errno == ENOENT) {
+		make_parents(path);
+		fd = open(path, flags, 0600);
+	}
 	if (fd == -1)
 		return;
 	ssize_t r = write(fd, line, len);

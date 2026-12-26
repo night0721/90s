@@ -105,8 +105,9 @@ $ make
 
 # Notes
 - History is either saved in HOME or XDG_CONFIG_HOME if it is defined
-- Structured command execution logs are saved to `~/.90s_runlog`
-- Directory navigation logs are saved to `~/.90s_cdhist`
+- Structured command execution logs are saved to `$XDG_STATE_HOME/90s_runlog`
+- Directory navigation logs are saved to `$XDG_STATE_HOME/90s_cdhist`
+- `~/.local/state` is used if XDG_STATE_HOME is not defined
 - Interactive picker (`Ctrl+R` and `cdhist -i`) integrates with `neo`
 
 # Contributions
