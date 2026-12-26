@@ -186,12 +186,6 @@ job_discard(job_t *j)
 	job_remove(j);
 }
 
-pid_t
-job_pgid(const job_t *j)
-{
-	return j->pgid;
-}
-
 void
 job_add_proc(job_t *j, pid_t pid)
 {

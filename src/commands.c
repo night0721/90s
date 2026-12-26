@@ -13,7 +13,6 @@
 #include "90s.h"
 #include "alias.h"
 #include "commands.h"
-#include "constants.h"
 #include "history.h"
 #include "jobs.h"
 #include "parser.h"
