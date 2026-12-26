@@ -90,10 +90,10 @@ cdhist              # list visited directories scored by frecency (or cdhist [qu
 alias ll="ls -l"
 mkcd() { mkdir -p "$1" && cd "$1"; }
 ```
-If sh is not bash, it is read again whenever 90s uses sh, so only put things there that can run more than once.
+Only put aliases and functions there. If `sh` is not bash (Alpine, Debian, Ubuntu), 90s reads the file again each time it runs a function, a loop or `source`, so a program started in it would start again each time.
 
 # Dependencies
-- sh, to run `~/.rc`, sourced files, functions and grammar 90s does not parse. If it is not bash, only functions in `~/.rc` are kept
+- sh, any kind. 90s uses it for `~/.rc`, `source`, functions, `if`, loops and `$(...)`. If it is not bash, functions only work if they are in `~/.rc`
 
 # Building
 You will need to run these with elevated privilages.
