@@ -21,6 +21,7 @@
 
 int last_exit_code;
 static bool forked; // in a child, builtins change nothing in the shell
+static bool alone;	// no && or ; around the command
 
 int cd(char **args);
 int help(char **args);
@@ -69,17 +70,77 @@ bool is_builtin(char *command)
  */
 int j(char **args) { return cdhist(args); }
 
+/* paths from / . or .. can only mean one place, do not search for them */
+static bool is_fixed_path(const char *s)
+{
+	if (*s == '-')
+		return true;
+	if (*s == '.')
+		s += s[1] == '.' ? 2 : 1;
+	return *s == '/' || *s == '\0';
+}
+
+static bool cd_cdpath(const char *name)
+{
+	const char *p = getenv("CDPATH");
+	char path[PATH_MAX];
+
+	while (p && *p) {
+		int len = strcspn(p, ":");
+
+		if (len > 0 &&
+			snprintf(path, sizeof(path), "%.*s/%s", len, p, name) <
+				(int)sizeof(path) &&
+			chdir(path) == 0)
+			return true;
+		p += len;
+		p += *p == ':';
+	}
+	return false;
+}
+
+static bool cd_visited(char **words)
+{
+	size_t len = strlen(words[0]);
+	char *path;
+	bool ok;
+
+	while (len > 1 && words[0][len - 1] == '/')
+		words[0][--len] = '\0';
+	path = cdhist_find(words);
+	ok = path && chdir(path) == 0;
+	free(path);
+	return ok;
+}
+
+/*
+ * Tries the path as it is, then CDPATH, then visited directories like j. Only
+ * a cd that is alone guesses from visited ones: "cd build && rm -rf *" has to
+ * stop if there is no build here.
+ */
 int cd(char **args)
 {
 	const char *target = args[1] ? args[1] : gethome();
+	bool many = args[1] && args[2], searched = false;
 	char cwd[PATH_MAX];
 
-	if (chdir(target) != 0) {
-		perror("90s");
-		return -1;
+	if (many || chdir(target) != 0) {
+		int err = many ? ENOENT : errno;
+
+		if ((err == ENOENT || err == ENOTDIR) && args[1] &&
+			!is_fixed_path(target))
+			searched =
+				(!many && cd_cdpath(target)) || (alone && cd_visited(&args[1]));
+		if (!searched) {
+			fprintf(stderr, "90s: cd: %s: %s\n", target, strerror(err));
+			return -1;
+		}
 	}
-	if (getcwd(cwd, sizeof(cwd)))
+	if (getcwd(cwd, sizeof(cwd))) {
 		cdhist_append(cwd);
+		if (searched)
+			puts(cwd);
+	}
 	return 1;
 }
 
@@ -394,6 +455,7 @@ static int run_list(list_t *l)
 {
 	int status = 1;
 
+	alone = l->count == 1;
 	for (int i = 0; i < l->count; i++) {
 		sep_t prev = i > 0 ? l->seps[i - 1] : SEP_SEQ;
 

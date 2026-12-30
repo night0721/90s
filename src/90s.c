@@ -671,8 +671,21 @@ static char **complete_command(char **paths, const char *prefix, int *count)
 	return matches;
 }
 
-static char **complete_path(const char *token, int *count, char *out_dir,
-							char *out_base)
+static bool is_dir_or_program(const char *dir, const char *name)
+{
+	char path[PATH_MAX];
+	struct stat st;
+
+	if (snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path) ||
+		stat(path, &st) != 0)
+		return false;
+	return S_ISDIR(st.st_mode) ||
+		   (S_ISREG(st.st_mode) && access(path, X_OK) == 0);
+}
+
+/* is_cmd leaves out files that cannot be run */
+static char **complete_path(const char *token, bool is_cmd, int *count,
+							char *out_dir, char *out_base)
 {
 	const char *slash = strrchr(token, '/');
 	char dir[PATH_MAX], base[PATH_MAX];
@@ -713,6 +726,8 @@ static char **complete_path(const char *token, int *count, char *out_dir,
 		if (base[0] == '\0' && entry->d_name[0] == '.')
 			continue;
 		if (!has_prefix(entry->d_name, base))
+			continue;
+		if (is_cmd && !is_dir_or_program(open_dir, entry->d_name))
 			continue;
 		push_match(&matches, &n, &cap, entry->d_name);
 	}
@@ -1070,18 +1085,20 @@ char *readline(char **paths, const char *prompt)
 			token[token_len] = '\0';
 
 			bool is_cmd = is_first_token(buffer, token_start);
+			/* a command with a slash is a path, it is not looked up in PATH */
+			bool in_path = is_cmd && !strchr(token, '/');
 			char dirpart[PATH_MAX] = "", basepart[PATH_MAX] = "";
 			int count = 0;
-			char **matches =
-				is_cmd ? complete_command(paths, token, &count)
-					   : complete_path(token, &count, dirpart, basepart);
+			char **matches = in_path ? complete_command(paths, token, &count)
+									 : complete_path(token, is_cmd, &count,
+													 dirpart, basepart);
 
 			if (count == 0) {
 				free_str_array(matches, count);
 				break;
 			}
 
-			const char *typed = is_cmd ? token : basepart;
+			const char *typed = in_path ? token : basepart;
 			char next_token[PATH_MAX];
 
 			snprintf(next_token, sizeof(next_token), "%s", token);
@@ -1091,7 +1108,7 @@ char *readline(char **paths, const char *prompt)
 								   strlen(remainder));
 
 				char suffix = ' ';
-				if (!is_cmd) {
+				if (!in_path) {
 					char full[PATH_MAX];
 					if (dirpart[0] == '~') {
 						char *home = getenv("HOME");

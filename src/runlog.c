@@ -730,6 +730,45 @@ int runlog(char **args)
 	return 1;
 }
 
+/* the last part of path, or its last parts if name has slashes, is name */
+static bool is_named(const char *path, const char *name)
+{
+	size_t plen = strlen(path), nlen = strlen(name);
+
+	return plen > nlen && path[plen - nlen - 1] == '/' &&
+		   strcasecmp(path + plen - nlen, name) == 0;
+}
+
+/* the directory j would pick, but one named like the last word goes first, or
+ * "src" would pick src/lib if that is visited more; NULL if nothing matches */
+char *cdhist_find(char **words)
+{
+	const char *last = "";
+	bool best_named = false;
+	dir_t *best = NULL;
+	char *path;
+	dirs_t d;
+
+	for (char **w = words; *w; w++)
+		last = *w;
+	load_dirs(&d);
+	for (size_t i = 0; i < d.n; i++) {
+		dir_t *dir = &d.v[i];
+		bool named = is_named(dir->path, last);
+
+		if (!matches_words(dir->path, words, false))
+			continue;
+		if (!best || named > best_named ||
+			(named == best_named && cmp_dir_score(dir, best) < 0)) {
+			best = dir;
+			best_named = named;
+		}
+	}
+	path = best ? dup_str(best->path) : NULL;
+	free_dirs(&d);
+	return path;
+}
+
 int cdhist(char **args)
 {
 	const char *cmd = (args && args[0]) ? args[0] : "cdhist";

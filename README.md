@@ -14,7 +14,7 @@ Minimalist, customizable shell written in C99 with syntax highlighting and no de
 - Editing using left and right arrow keys
 - !! to repeat last command
 - Pipes
-- autojump to directories
+- autojump to directories, with `cd` too
 - stdin, stdout, stderr redirect
 - Background jobs
 - Underline file path if it exists in system
@@ -79,6 +79,8 @@ histgrep -d src gcc # filter commands executed under "src"
 histgrep test | sh  # pipe bare unique commands when not on a TTY
 
 # Directory navigation history & autojump
+cd name             # if there is no name here, look in $CDPATH, then jump like j
+                    # (with && or ; it only looks in $CDPATH)
 j [query...]        # jump to highest matching directory by frecency
 j -r [query...]     # jump to most recent matching directory
 j -i [query...]     # interactively pick a directory to jump to (uses neo)
